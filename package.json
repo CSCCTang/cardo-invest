@@ -1,6 +1,6 @@
 {
   "name": "cardo-invest",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Cardo Invest 投资决策流水线：财务参数、匡算与财务评价、三方案比选、建议书成文。",
   "type": "module",
   "main": "index.js",
@@ -18,7 +18,7 @@
   ],
   "engines": {
     "node": ">=24.9.0",
-    "dsh": ">=0.2.2-rc.5 <0.3.0"
+    "dsh": ">=0.2.2-rc.5 <0.4.0"
   },
   "dsh": {
     "manifestVersion": 1,

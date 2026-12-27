@@ -99,24 +99,71 @@ export function apply(ctx) {
         child.on('error', (e) => done({ code: -1, buf: String(e?.message ?? e) }))
         child.on('close', (code) => done({ code, buf }))
       })
-      // 只回最后 30 行，别把整屏日志倒进对话
-      const tail = out.buf.trim().split(/\r?\n/).slice(-30).join('\n')
-      const ok = out.code === 0
-      return {
-        kind: ok ? 'success' : 'error',
-        text: [
-          ok
-            ? '投资决策流水线跑完（不走前端）。'
-            : `投资决策流水线退出码 ${out.code}（3 = 缺料，补料后重跑即可）。`,
-          '',
-          '```',
-          tail,
-          '```',
-          '',
-          `成果在 \`${abs}\\成果文件\`。想用图形界面：\`/cardo-invest-panel\``,
-        ].join('\n'),
-      }
-    },
+        // 只回最后 30 行，别把整屏日志倒进对话
+        const tail = out.buf.trim().split(/\r?\n/).slice(-30).join('\n')
+        const lines = out.buf.trim().split(/\r?\n/)
+
+        // 2026-12-27 股东：「跑流水线，**并告诉用户接下来怎么做**」
+        // 按退出码分三支，每种都给具体动作，不写空话
+        let head, next
+        if (out.code === 0) {
+          head = '投资决策流水线跑完了。'
+          next = [
+            '## 接下来',
+            '',
+            `1. **看成果**：\`${abs}\\成果文件\` 里的《投资决策建议书》`,
+            '2. **自审**：先自己通读一遍结论页与财务评价表，确认口径；没问题再走内部评审盖章。',
+            '3. **要改就续跑**：改完输入或参数后，`/cardo-invest ' + abs + '` 会从头覆盖；只改后面几步就用面板的「从第几步开始」',
+            '',
+            '想用图形界面：`/cardo-invest-panel`',
+          ].join('\n')
+        } else if (out.code === 3) {
+          // 退出码 3 = 缺料，这是正常业务状态，不是故障
+          head = '投资决策停在缺料这一步了（不是故障）。'
+          // 只抓真正标 ✗ 的行（「放料清单」「可选件」这些不是缺料）
+          const missing = lines.filter((l) => /^\s*✗/.test(l)).slice(-6)
+          next = [
+            '## 接下来',
+            '',
+            '1. **补齐材料**：把缺的文件放进 `' + abs + '\\输入文件\\`',
+            missing.length
+              ? '2. **这次缺的是**：\n' + missing.map((l) => '   - `' + l.trim() + '`').join('\n')
+              : '2. **缺什么**：看上面输出里带 ✗ 的行',
+            '3. **补完续跑**：`/cardo-invest ' + abs + '`（会从断点接着跑）',
+            '',
+            '用面板看「上次停在几步」更方便：`/cardo-invest-panel`',
+          ].join('\n')
+        } else {
+          head = `投资决策流水线退出码 ${out.code}，中途挂了。`
+          // 只抓真正的失败行，不要 INFO 级的「通过」「FAIL 0」
+          const bad = lines.filter((l) =>
+            /^\s*✗/.test(l) || /第 \d+ 步失败/.test(l) || /^\[失败\]/.test(l.trim())
+            || /Traceback \(most recent call last\)/.test(l)).slice(-6)
+          next = [
+            '## 接下来',
+            '',
+            bad.length
+              ? '1. **失败原因**：\n' + bad.map((l) => '   - `' + l.trim() + '`').join('\n')
+              : '1. **失败原因**：看上面输出里带 ✗ 或 Error 的行',
+            `2. **看完整日志**：\`${abs}\\过程文件\\00-总控\\运行日志.json\``,
+            '3. **修好后续跑**：`/cardo-invest ' + abs + '`',
+            '',
+            '拿不准就把上面这段贴给助手，让它接着排。',
+          ].join('\n')
+        }
+        return {
+          kind: out.code === 0 ? 'success' : 'error',
+          text: [
+            head,
+            '',
+            '```',
+            tail,
+            '```',
+            '',
+            next,
+          ].join('\n'),
+        }
+      },
   }), 'cardo-invest: command')
 
   ctx.effect(() => ctx.commands.register({

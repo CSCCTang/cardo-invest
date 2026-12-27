@@ -33,15 +33,26 @@ check('/cardo-xxx 提示去哪开面板', mainBlock.includes(`${pkgName}-panel`)
 
 // ---- 动态检查：把 handler 抠出来真跑 ----
 // 用正则提取 handler 体，包进一个可执行函数
-const m = /handler:\s*async\s*\(invocation\)\s*=>\s*\{([\s\S]*?)\n\s{4}\},/.exec(mainBlock)
-check('能提取 handler', m !== null)
-if (!m) {
+// 用大括号配平抠 handler 体（2026-12-27：正则会被内部嵌套的 } 打断）
+const hs = mainBlock.indexOf('handler: async')
+let body = ''
+if (hs >= 0) {
+  const bs = mainBlock.indexOf('{', hs)
+  let depth = 0, i = bs
+  for (; i < mainBlock.length; i++) {
+    if (mainBlock[i] === '{') depth++
+    else if (mainBlock[i] === '}') { depth--; if (depth === 0) break }
+  }
+  body = mainBlock.slice(bs + 1, i)
+}
+check('能提取 handler', body.trim().length > 0)
+if (!body.trim()) {
   console.log(failed === 0 ? '\n  结果: PASS' : `\n  结果: FAIL（${failed} 项）`)
   process.exit(1)
 }
 
 // 拼一个可执行的 handler：把 import 换成顶部静态 import
-const body = m[1]
+body = body
   .replace(/await import\('node:fs'\)/g, 'fsMod')
   .replace(/await import\('node:child_process'\)/g, 'cpMod')
   .replace(/await import\('node:path'\)/g, 'pathMod')

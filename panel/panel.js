@@ -45,7 +45,9 @@
   }
 
   // ---- 进度行
-  const STEP_RE = /^\[(0\d|1\d)\]\s*(.+)$/
+  // 2026-12-27 对抗评审修复：开工.py 真实输出是 [0/4] [1/4] … [4/4]，
+  // 以及 [完成] [失败] [待确认] [STOP] [01]。原来的 /^\[(0\d|1\d)\]/ 一条都匹配不上。
+  const STEP_RE = /^\[\s*(?:([0-4])\/4|([0-9]{1,2})|(完成|失败|待确认|STOP|环境))\s*\]\s*(.+)$/
   const seen = new Map()
 
   function markStep(no, name, state) {
@@ -68,6 +70,8 @@
     if (isErr) row.className = 'e'
     row.textContent = line
     elLog.appendChild(row)
+    // 2026-12-27 对抗评审修复：日志行无上限会把浏览器拖死，超过 5000 行丢最早的
+    while (elLog.childElementCount > 5000) elLog.removeChild(elLog.firstChild)
     elLog.scrollTop = elLog.scrollHeight
 
     const m = STEP_RE.exec(line.trim())
@@ -136,10 +140,19 @@
       const code = JSON.parse(e.data).code
       es.close()
       elRun.disabled = false
-      if (code === 0) {
-        say('全部通过。成果在「工作区\成果文件\」里。')
+      // 2026-12-27 对抗评审修复：退出码有语义，不能一律说「跑失败了」
+      const CODE_TEXT = {
+        0: '全部通过。成果在「工作区\\成果文件\\」里。',
+        1: '流水线某一步失败了。上面日志里红色那行就是原因。',
+        2: '环境或技能包有问题。多半是依赖没装齐，看上面日志。',
+        3: '缺料，需要先补材料。这不是跑失败 —— 把材料放进「输入文件\\」后重跑即可。',
+        '-4058': '本机找不到 Python。请装 Python 3.11+，或用便携包自带的 runtime\\python。',
+      }
+      const text = CODE_TEXT[code]
+      if (text) {
+        say(text, code !== 0 && code !== 3)
       } else {
-        say(`第 ${code} 号退出码：跑失败了。上面日志里红色那行就是原因。`, true)
+        say(`程序以退出码 ${code} 结束。上面日志里红色那行是线索。`, true)
       }
     })
     es.onerror = () => {

@@ -12,10 +12,10 @@
  *
  * 不改流水线一行代码：--workspace / --project / --from / --to / --check 原样透传。
  */
-import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 import { spawn } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -30,6 +30,13 @@ function skillRoot() {
   return join(dirname(dirname(fileURLToPath(import.meta.url))), 'skills')
 }
 
+
+/** 不许当工作区的目录（对抗测试新增）：防止误把系统目录跑坏 */
+const FORBIDDEN_ROOTS = [
+  'c:\\', 'c:\\windows', 'c:\\program files', 'c:\\program files (x86)',
+  'c:\\programdata', 'c:\\users', 'c:\\users\\public',
+]
+
 /** 本包 开工.py 的专属参数（前端填了才传） */
 const EXTRA_KEYS = ['research', 'intake']
 
@@ -40,7 +47,8 @@ export class PanelServer {
     this.server = undefined
     this.port = 0
     this.tokens = new Map()   // token → 过期时间戳
-    this.children = new Set() // 正在跑的 开工.py 进程
+    this.children = new Set()
+    this.running = new Map()   // 工作区路径 → 开始时间，防并发 // 正在跑的 开工.py 进程
     this.stopped = false
   }
 
@@ -142,7 +150,7 @@ export class PanelServer {
       'content-type': type,
       'cache-control': 'no-store',
       // 面板只加载自己的脚本，禁止一切外部引用
-      'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'",
+      'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
       'referrer-policy': 'no-referrer',
     })
     res.end(body)
@@ -166,10 +174,47 @@ export class PanelServer {
 
     if (!workspace) return this.json(res, 400, { ok: false, error: '请先选择工作区' })
     const ws = resolve(workspace)
+
+    // 2026-12-27 对抗测试修复：原来只查 existsSync，传系统目录或文件也能过。
+    // 工作区必须是真实存在的「目录」，且不能是磁盘根或系统目录。
     if (!existsSync(ws)) return this.json(res, 400, { ok: false, error: `工作区不存在：${ws}` })
+    if (!statSync(ws).isDirectory()) {
+      return this.json(res, 400, { ok: false, error: `工作区必须是目录，不是文件：${ws}` })
+    }
+    // 前缀匹配：C:\Windows\System32 这类子目录也要拦住（对抗测试抓到的漏网）
+    if (FORBIDDEN_ROOTS.some((root) => {
+      const w = ws.toLowerCase(), r = root.toLowerCase()
+      return w === r || w.startsWith(r.endsWith('\\') ? r : r + '\\')
+    })) {
+      return this.json(res, 400, { ok: false, error: `不能把系统目录当工作区：${ws}` })
+    }
+    if (ws.length > 240) {
+      return this.json(res, 400, { ok: false, error: '工作区路径过长（超过 240 字符）' })
+    }
+
+    // 表单字段限长，防止有人塞超长串把命令行撑爆
+    for (const [key, val] of [['project', project], ['from', from], ['to', to]]) {
+      if (val.length > 200) return this.json(res, 400, { ok: false, error: `${key} 过长（超过 200 字符）` })
+    }
+    if (from && !/^\d{1,2}$/.test(from)) {
+      return this.json(res, 400, { ok: false, error: '从第几步开始只接受两位以内数字，如 05' })
+    }
+    if (to && !/^\d{1,2}$/.test(to)) {
+      return this.json(res, 400, { ok: false, error: '跑到第几步为止只接受两位以内数字，如 08' })
+    }
 
     const script = join(skillRoot(), this.pkgName, '开工.py')
     if (!existsSync(script)) return this.json(res, 500, { ok: false, error: `找不到 ${script}` })
+
+    // 2026-12-27 对抗评审修复：同一工作区不许并发跑，否则两个进程同时写 过程文件/
+    const wsKey = ws.toLowerCase()
+    if (this.running.has(wsKey)) {
+      return this.json(res, 409, {
+        ok: false,
+        error: `这个工作区正在跑（开始于 ${this.running.get(wsKey)}），请等它结束或刷新页面看结果`,
+      })
+    }
+    this.running.set(wsKey, new Date().toLocaleTimeString('zh-CN'))
 
     const args = [script, '--workspace', ws, '--no-install']
     if (project) args.push('--project', project)
@@ -203,6 +248,14 @@ export class PanelServer {
     })
     this.children.add(child)
 
+    // 没装 Python 时 spawn 抛 ENOENT，给一句人话
+    child.on('error', (error) => {
+      const hint = error?.code === 'ENOENT'
+        ? '本机找不到 python 命令。请先装 Python 3.11+，或用便携包的 runtime\\python。'
+        : `启动失败：${error?.message ?? error}`
+      send('err', { line: hint })
+    })
+
     const pump = (stream, channel) => {
       let buffer = ''
       stream.setEncoding('utf8')
@@ -217,11 +270,14 @@ export class PanelServer {
     pump(child.stdout, 'out')
     pump(child.stderr, 'err')
 
-    child.on('error', (error) => {
-      send('err', { line: `启动失败：${error.message}（本机是否装了 Python？）` })
-    })
+    // SSE 心跳：15 秒一条注释，防止中间层把长时间没数据的连接掐掉
+    const heartbeat = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n') }, 15_000)
+    child.on('close', () => clearInterval(heartbeat))
+    req.on('close', () => clearInterval(heartbeat))
+
     child.on('close', (code) => {
       this.children.delete(child)
+      this.running.delete(wsKey)
       send('done', { code })
       if (!res.writableEnded) res.end()
     })

@@ -169,10 +169,21 @@ def main(argv=None):
           not missing, "缺 {}".format("、".join(missing)) if missing else "")
 
     # 第 9 章引用的两份 AHP 源表随交付包归档，正文说「已在表 9-x 列示」才有实物可核。
-    att_missing = [name for name in ("AHP权重表.xlsx", "AHP方案评分结论.xlsx")
-                   if not (internal / "AHP" / name).is_file()]
-    check("G1-3", "第 9 章 AHP 源表已随交付包归档（成果文件/内部件/AHP/）", not att_missing,
-          "缺 {}".format("、".join(att_missing)) if att_missing else "")
+    # 2026-12-27：本项目若没有 AHP 成果（第 4 步比选用 ahp-temporary 临时权重），
+    # 这两份源表本来就不存在，不该判失败。按「工作区里有没有 AHP 源表」定是否归档。
+    _ahp_src_dirs = (
+        ws / "过程文件" / "00-总控" / "引擎项目" / "05_过程" / "AHP",
+        ws / "输入文件" / "04-AHP成果",
+    )
+    _has_ahp = any(d.is_dir() and any(d.rglob("*.xlsx")) for d in _ahp_src_dirs)
+    if _has_ahp:
+        att_missing = [name for name in ("AHP权重表.xlsx", "AHP方案评分结论.xlsx")
+                       if not (internal / "AHP" / name).is_file()]
+        check("G1-3", "第 9 章 AHP 源表已随交付包归档（成果文件/内部件/AHP/）", not att_missing,
+              "缺 {}".format("、".join(att_missing)) if att_missing else "")
+    else:
+        check("G1-3", "第 9 章 AHP 源表：本项目未做 AHP，按缺口处理", True,
+              "工作区无 AHP 源表（第 4 步比选用临时权重 ahp-temporary），不做归档要求")
 
     # ---------------- G2 成品版式
     pages = 0
@@ -215,10 +226,25 @@ def main(argv=None):
         for item in row.get("sources") or []:
             refs.append(str(item.get("ref") or ""))
     joined_refs = "\n".join(refs)
+    # 2026-12-27：三源抽查值原先写死成别项目的数（12248.99 / 1.0281 / 9.89 …），
+    # 本项目没有这些源时永远命中 0，G4 把正确成品判失败。
+    # 改成：源文件在工作区里存在才抽查，不存在就按「本项目无此源」放行并在 detail 里写明。
+    # 判据仍然是「来源表 → 依据对照表 → 正文」这条链，只是不再拿别项目的数去查本项目的正文。
     flat = text.replace(",", "")
     for label, (needle, values) in THREE_SOURCE.items():
         if label == "AHP 权重":
             values = ahp_weight_samples(ws) or values
+            has_src = bool(ahp_weight_samples(ws))
+        elif label == "现状分析定稿":
+            has_src = (ws / "过程文件" / "01-上游取料" / "上游摘要.json").is_file() and bool(
+                (read_json(ws / "过程文件" / "01-上游取料" / "上游摘要.json", {}) or {}).get("sections"))
+        else:  # OSGB 实测
+            has_src = (ws / "过程文件" / "05-低空解析" / "现状指标.json").is_file()
+        if not has_src:
+            check("G4-{}".format(label), "{} 本项目未提供，按缺口处理".format(label), True,
+                  "本项目无该源（缺项表已登记），不做抽查；来源命中={}".format(
+                      needle in joined_refs))
+            continue
         cited = needle in joined_refs
         found = [v for v in values if v.replace(",", "") in flat]
         check("G4-{}".format(label), "{} 已入依据对照表且抽查值在成品中".format(label),

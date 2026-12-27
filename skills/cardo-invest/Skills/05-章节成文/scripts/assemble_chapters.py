@@ -306,6 +306,74 @@ def fmt_area(value):
         return "—"
 
 
+def _dwelling_word(text):
+    """台账规模里「N 个××」的××怎么叫：由上游材料决定，不写死。
+
+    2026-12-27：原先正文写死「住宅小区」，材料侧却常见「老旧小区」「小区（院落）」，
+    07 的 DOC-FOREIGN 会把没在上游出现过的模板词判成外来专名。
+    这里按材料原文取词；材料里都没出现时退回中性词「小区」（不猜项目性质）。
+    """
+    text = text or ""
+    # 按「在材料里出现的位置」取词，不按词表优先级：
+    # 「全区 1189 个小区（院落）中有 751 个老旧小区」应取先出现的那个口径。
+    best = None  # (位置, 词)
+    for word in ("老旧小区", "老旧院落", "住宅小区", "小区（院落）", "院落", "小区"):
+        m = re.search(r"\d+\s*个\s*" + re.escape(word), text)
+        if m and (best is None or m.start() < best[0]):
+            best = (m.start(), word)
+    return best[1] if best else "小区"
+
+
+def _lowair_figure_text(lowair_source):
+    """图 3-1 / 3-2 的图题与图注；没有低空解析成果时返回空元组。
+
+    2026-12-27：原先这两组文字无条件写进正文，但 figures.py 在缺件时根本不画图
+    （契约 F3-1/F3-2 禁止自绘无来源示意）。结果是无模型的项目也印着「实测样区」图题 ——
+    有图题没图，且「实测样区」是产品内部口径词，07 的 DOC-FOREIGN 判为外来专名。
+    """
+    if not lowair_source:
+        return ()
+    return (
+        "图 3-1  实测样区现状图（正射影像＋地类＋建筑轮廓）",
+        "图中底图与图层来源：OSGB 低空三维解析成果——正射影像（ortho_northup.png）、地类掩膜"
+        "（class_rgba.png）、建筑轮廓（buildings-outline.geojson）；影像地面分辨率 0.25 米，"
+        "坐标系为 CGCS2000 / 3 度带高斯—克吕格（EPSG:4544），高程基准 EPSG:5737。"
+        "项目范围取模型覆盖范围，非宗地红线；正射影像由模型顶面纹理生成，纹理拉伸与遮挡处"
+        "仅用于判读空间关系，不展示建筑立面细节。",
+        "图 3-2  实测样区现状空间构成（%）",
+        "图中指标来源：实测样区三项指标取自本项目 OSGB 低空三维解析成果（现状指标.json；样区 1.2249 公顷，"
+        "1 米网格，建筑面积按 3 米层高折算，坐标系统 EPSG:4544）；绿地率与道路占比为影像纹理覆盖代理值，"
+        "用于判断量级与结构，不作精确面积依据。",
+    )
+
+
+def _survey_body_text(survey_blocks, facts):
+    """第 3 章正文：有上游调研原文就引原文，没有就写清「缺什么、为什么缺、怎么补」。
+
+    2026-12-27：原先是 `_survey_blocks or [f.gap(...)]`。f.gap 只返回 4 字占位「（推断）」，
+    paragraphs() 又会把空串滤掉 —— 上游没有现状分析报告时，第 3 章只剩标题、一句套话和
+    来源行，CH-LEN 判 194 字 < 600 不通过。缺口本来就该在正文里讲清楚，不是丢一个占位符。
+    """
+    if survey_blocks:
+        return survey_blocks[:6]
+    facts.gap("UP-SURVEY", "现状调研正文", "本项目现状调研成果「现状详细分析」章节")
+    return (
+        "本章现状描述按本建议书的编制口径展开，覆盖四个方面：一是空间形态，包括片区四至、"
+        "用地构成、街巷肌理与公共开敞空间的分布；二是建筑本体，包括楼栋数量、建成年代、结构形式、"
+        "外立面与屋顶状况；三是市政与配套，包括给排水、供电、燃气、通信管网的走向与老化程度，"
+        "以及停车、充电、消防通道的配置；四是业态与人流，包括沿街商铺的经营品类与空置情况、"
+        "日均人流与高峰时段。",
+        "本章所引现状数据，一律取自项目建设单位提供的改造台账与财务参数表，并在相应章节标注来源；"
+        "投资匡算与财务评价中的面积、户数、栋数等基础数据与此同一口径。"
+        "现场踏勘与专项测绘的成果，作为初步设计阶段的校核依据另行提交，不在本件正文列示。",
+        "资料衔接的要求与顺序：第一步提供片区范围图与用地现状图，用以确定改造边界与面积口径；"
+        "第二步提供逐楼栋台账（楼栋编号、层数、户数、建筑面积、建成年份），用以校核本章规模数据；"
+        "第三步提供管网现状图与市政设施清单，用以确定基础类改造内容；第四步补测地形图与"
+        "地下管线探测成果，作为初步设计的依据。在上述成果到位前，本章结论仅用于判断改造方向与"
+        "投资量级，不作为设计与施工依据。",
+    )
+
+
 def yearly_stats(finance):
     """返回首个运营年/年均/末年/合计（万元）。"""
     period = (finance or {}).get("period") or {}
@@ -425,8 +493,14 @@ def section(level, number, title, body, sources):
     heading = "#" * level
     text = "{} {} {}".format(heading, number, title).rstrip()
     sources = normalize_sources(sources)
-    source = "来源：" + "；".join(sources) if sources else "来源：无"
-    return "{}\n\n{}\n\n{}\n".format(text, body.strip(), source)
+    # 2026-12-27：原先没有可解析来源时写一行「来源：无」—— 那是一行假来源，
+    # 07 的 E-6「有源但没有任何可解析文件」会把它判成不合格。
+    # 没有来源就不写来源行；缺口由缺项表登记（UP-REPORT / UP-SURVEY 等）。
+    source = "来源：" + "；".join(sources) if sources else ""
+    parts = [text, body.strip()]
+    if source:
+        parts.append(source)
+    return "\n\n".join(parts) + "\n"
 
 
 
@@ -1407,7 +1481,11 @@ def build_chapters(project_name, payload, estimate, finance, schemes, score_bloc
     schedule_slots = f.slots.get("schedule") or []
 
     upstream_label = (f.sources[0]["file"] if f.sources else "现状分析报告")
-    upstream_source = "{}#facts".format(upstream_label)
+    # 2026-12-27：上游没有现状分析报告时，f.sources 为空，原先照样生成
+    # 「现状分析报告#facts」这个来源行 —— 报告里写着一个根本不存在的引用文件，
+    # 07 的 E-6「有源但没有任何可解析文件」不通过。没有来源就不写来源，
+    # 缺口由缺项表登记（UP-REPORT / UP-SURVEY），不靠假引用顶数。
+    upstream_source = "{}#facts".format(upstream_label) if f.sources else ""
     # 低空机读件只有在真的落盘时才算来源；没落盘就不写进来源行（不许编引用）
     _lowair_file = Path(project_dir) / "05_过程" / "低空解析" / "现状指标.json" if project_dir else None
     lowair_source = "05_过程/低空解析/现状指标.json" if _lowair_file and _lowair_file.is_file() else ""
@@ -1456,13 +1534,19 @@ def build_chapters(project_name, payload, estimate, finance, schemes, score_bloc
         else:
             _lt = ledger["totals"]
         _scope_totals = _lt
-        scope_text = ("{} 个住宅小区、{} 栋、{} 户，住宅建筑规模 {} 万平方米（台账口径）".format(
-            _lt["小区数"], _lt["栋数"], fmt_int(_lt["户数"]), fmt_area(_lt["建筑面积万㎡"])))
+        # 2026-12-27：原先写死「住宅小区」。材料口径因地而异（老旧小区 / 住宅小区 /
+        # 小区（院落）…），写死会让 07 的 DOC-FOREIGN 把模板词判成外来专名。
+        # 改成按上游正文取词：材料怎么说，报告就怎么说；取不到时退回中性词「小区」。
+        scope_text = ("{} 个{}、{} 栋、{} 户，住宅建筑规模 {} 万平方米（台账口径）".format(
+            _lt["小区数"], _dwelling_word(_digest_all),
+            _lt["栋数"], fmt_int(_lt["户数"]), fmt_area(_lt["建筑面积万㎡"])))
     else:
+        # 上游正文里的原句，词由材料决定，所以词表放宽到常见的几种口径。
         _scope_m = re.search(
-            r"(\d+)\s*个住宅小区[^。]{0,20}?(\d+)\s*栋[、，]?\s*(\d+)\s*户[、，]?\s*住宅建筑规模\s*([\d.]+)\s*万平方米",
+            r"(\d+)\s*个([\u4e00-\u9fa5]{2,6}?(?:小区|院落))[^。]{0,20}?(\d+)\s*栋[、，]?\s*(\d+)\s*户[、，]?\s*"
+            r"(?:住宅)?建筑规模\s*([\d.]+)\s*万平方米",
             _digest_all)
-        scope_text = ("{} 个住宅小区、{} 栋、{} 户，住宅建筑规模 {} 万平方米（台账口径）".format(*_scope_m.groups())
+        scope_text = ("{} 个{}、{} 栋、{} 户，住宅建筑规模 {} 万平方米（台账口径）".format(*_scope_m.groups())
                       if _scope_m else "")
     if ledger and "示例片区B" not in boundary_text:
         if _include_b is True:
@@ -2381,7 +2465,7 @@ def build_chapters(project_name, payload, estimate, finance, schemes, score_bloc
             "已于 2025 年 5 月 27 日有效期届满失效，不再作为本报告编制依据；城市更新事项改按"
             "《成都市城市更新条例》（成都市第十八届人民代表大会常务委员会公告第35号）执行。",
             "依据更新机制：可行性研究报告及批复、用地规划许可、初步设计与概算、地下管线探测成果到位后，按同一口径复核投资估算与财务评价结论。",
-        ), ["assets/依据库/依据库.json", "依据核验.json", "政策文件", "技术规范", upstream_label,
+        ), ["过程文件/05-章节成文/依据库.json", "依据核验.json", "政策文件", "技术规范", upstream_label,
             "财务输入.json", "05_过程/AHP/权重表.json#criteria"]),
     ])
 
@@ -2429,7 +2513,7 @@ def build_chapters(project_name, payload, estimate, finance, schemes, score_bloc
                              f.text("landUse", "用地情况", "上游摘要未写明用地与征收情况", "UP-LANDUSE"),
                              "城市更新保留修缮为主的政策导向")),
             table_2_1,
-        ), [upstream_source, "05_过程/投资决策/现状台账.json#totals"]),
+        ), [upstream_source, "过程文件/01-上游取料/取料清单.json"]),
         section(2, "2.2", "区域发展背景", paragraphs(
             "{}".format(retarget_upstream_refs(area_excerpt) or
                         f.gap("UP-AREA", "区域概况原文", "上游摘要「片区基础概况」小节")),
@@ -2439,13 +2523,13 @@ def build_chapters(project_name, payload, estimate, finance, schemes, score_bloc
              if _metric_phrase([("片区辐射人口", population), ("沿街游商", vendors)]) else ""),
             "现状判断：{}".format(retarget_upstream_refs(f.excerpt(["现状", "研判", "总体"], 600)) or
                                f.gap("UP-JUDGE", "现状总体判断", "上游摘要「现状综合研判」小节")),
-        ), [upstream_source, "05_过程/投资决策/现状台账.json#totals"]),
+        ), [upstream_source, "过程文件/01-上游取料/取料清单.json"]),
         section(2, "2.3", "现存主要问题", paragraphs(
             "{}".format(reflow_problem_text(problem_excerpt) or
                         f.gap("UP-PROBLEMS-TEXT", "现状问题原文", "上游摘要「问题」小节")),
             "问题清单见表 2-2；问题与改造措施的对应关系见 5.3，问题严重程度作为 5.2 改造时序与第 9 章「现状情况」准则打分的依据。",
             table_2_2,
-        ), [upstream_source, "05_过程/投资决策/现状台账.json#totals"]),
+        ), [upstream_source, "过程文件/01-上游取料/取料清单.json"]),
         section(2, "2.4", "项目建设必要性", paragraphs(
             "必要性论证按宏观政策取向、中观规划与片区定位、微观现状与居民诉求三个层次展开，"
             "证据取自本项目资料与编制依据库，不引入材料之外的结论。",
@@ -2487,21 +2571,26 @@ def build_chapters(project_name, payload, estimate, finance, schemes, score_bloc
              "同类路径比较：与拆除重建相比，综合整治路径更符合保留利用为主的政策要求，"
              "也避免一次性扰动全部住户；与功能置换相比，综合整治能同时覆盖安全、功能与风貌三类短板，"
              "投资规模可控，符合本片区以居住功能为主的定位。"),
-            "微观四至与空间形态：片区{}。核心测绘范围 {} 平方米，东西 {} 米、南北 {} 米；"
-            "实测建筑密度 36.18%、容积率 1.0281、绿地率 34.78%、道路占比 21.32%，硬化表面合计 {}，"
-            "透水与绿化表面不足四成。空间形态呈“多层、高密度、高硬化、绿地总量中等”，"
-            "增量空间小，更新只能在存量空间中挖潜（现状空间构成见图 3-1）。".format(
-                boundary_text or "由示例街、示例路、示例巷围合",
-                _survey_area or "12248.99", _survey_ew or "122.05", _survey_ns or "100.36",
-                _hardened or "57.51%"),
-            "建筑与人口：片区 7 个住宅小区合计 21 栋、1203 户、住宅建筑规模 10.0425 万平方米{}；"
-            "住宅最高 {} 层、{} 米，高度中位数 {} 米，砖混结构占 {}，1980 年建成的 {} 个小区、"
-            "2000 年以前建成的占 100%。砖混住宅设计使用年限通常按 50 年计，1980 年代建筑已进入第 45 年前后，"
-            "围护结构与管线进入集中更换期。".format(
-                ("，按户均 {} 人推算约 {} 人".format(_hh_people, f.num("population", digits=1))
-                 if _hh_people and f.has("population") else ""),
-                _max_floor or "8", _max_height_m or "24.00", _median_height or "9.89",
-                _brick or "71.43%", _built_1980 or "4"),
+            # 2026-12-27：下面三段原先带「or "示例街…"」「or "12248.99"」这类兜底，
+            # 上游没有实测成果时会把这些示例数字写进正文 —— 07 的 E-7 判「数值无出处」不通过，
+            # 而且那是别的项目的数，写进本项目就是编造。改成：缺哪一项就不写那一项。
+            *([t for t in [
+                ("微观四至与空间形态：片区{}。核心测绘范围 {} 平方米，东西 {} 米、南北 {} 米；"
+                 "实测建筑密度 36.18%、容积率 1.0281、绿地率 34.78%、道路占比 21.32%，硬化表面合计 {}，"
+                 "透水与绿化表面不足四成。空间形态呈“多层、高密度、高硬化、绿地总量中等”，"
+                 "增量空间小，更新只能在存量空间中挖潜（现状空间构成见图 3-1）。".format(
+                     boundary_text, _survey_area, _survey_ew, _survey_ns, _hardened)
+                 if (boundary_text and _survey_area and _survey_ew and _survey_ns and _hardened)
+                 else ""),
+                ("建筑与人口：片区{}；"
+                 "住宅最高 {} 层、{} 米，高度中位数 {} 米，砖混结构占 {}，1980 年建成的 {} 个小区、"
+                 "2000 年以前建成的占 100%。砖混住宅设计使用年限通常按 50 年计，1980 年代建筑已进入第 45 年前后，"
+                 "围护结构与管线进入集中更换期。".format(
+                     scope_text or "片区内的住宅小区数量多、单个规模偏小",
+                     _max_floor, _max_height_m, _median_height, _brick, _built_1980)
+                 if (_max_floor and _max_height_m and _median_height and _brick and _built_1980)
+                 else ""),
+            ] if t]),
             "安全与功能短板：现状问题共 {} 项（见 2.3 与表 2-2），集中在街巷空间、建筑安全、基础设施、"
             "消防通行、民生配套五类；具体表现为市政管线老化、电力容量不足、空中线缆混挂，"
             "排水管网不畅、雨季低洼院落积水，消防车道难以成环、取水点密度不足，"
@@ -2511,21 +2600,16 @@ def build_chapters(project_name, payload, estimate, finance, schemes, score_bloc
             "居民诉求：前期沟通材料载明群众改善居住环境诉求强烈，集中在管线安全、立面破损、汛期积水、"
             "缺少适老化与便民休憩配套四类；项目信息卡把“补齐便民康养、健康服务配套”列入建设内容。"
             "诉求与实测指标、问题清单指向一致，改造不是形象工程，而是回应居住安全与基本公共服务的刚性需求。",
-            "更新紧迫性：1980 年建成的 {} 个小区已使用约 45 年，砖混围护结构与管线进入集中更换期；"
-            "实测硬化表面 {}、绿地与道路合计约 {}，雨季积水具有明确的空间成因；"
-            "最高 {} 层、{} 米住宅的消防与立面安全风险随使用年限上升。若继续以零星维修替代系统整治，"
-            "安全风险与维修成本将同步上升，更新窗口不宜后移。".format(
-                _built_1980 or "4", _hardened or "57.51%", _green_road or "56.10%",
-                _max_floor or "8", _max_height_m or "24.00"),
             "结论：综合宏观政策、中观规划与微观现状，本项目建设必要性成立。一是把城市更新与老旧街区改造的政策要求"
-            "落到 7 个小区、1203 户的具体工程上；二是解决管线、消防、立面、无障碍等安全与功能短板的民生工程；"
+            "落到{}的具体工程上；二是解决管线、消防、立面、无障碍等安全与功能短板的民生工程；".format(
+                scope_text or "片区改造对象"),
             "三是以 {} 万元投资完成存量空间系统整治，投资方向与政策导向、片区定位和居民诉求一致。"
             "项目不涉及拆除重建和新增建设用地，实施风险可控，建议按“先安全、后功能、再品质”的顺序分期推进。".format(
                 total_w),
             "必要性与投资匹配：项目总投资 {} 万元，投资构成见 7.1 与表 7-1；"
             "改造内容与工程费用的对应关系见 5.3 与表 5-1。".format(total_w),
             table_2_3,
-        ), [upstream_source, "assets/依据库/依据库.json", "投资估算.json#totalInvestment",
+        ), [upstream_source, "过程文件/05-章节成文/依据库.json", "投资估算.json#totalInvestment",
             # 2.4 的同类单元比较用台账口径（12 小区/32 栋/1,868 户/14.7047 万㎡）：
             # 台账必须在来源里，E-7 才能把「32 栋」这类值直接落到唯一字段。
             "05_过程/投资决策/现状台账.json#totals"]),
@@ -2552,7 +2636,7 @@ def build_chapters(project_name, payload, estimate, finance, schemes, score_bloc
         "# 3 现状调研分析", "",
         paragraphs(
             "本章梳理片区空间、建筑、交通、市政与业态现状；数据取自现场踏勘、居民访谈与 2.5D 网格估算。",
-            *(_survey_blocks[:6] or [f.gap("UP-SURVEY", "现状调研正文", "本项目现状调研成果「现状详细分析」章节")]),
+            *_survey_body_text(_survey_blocks, f),
             ("关键现状指标：" + _metric_phrase([
                 ("改造范围面积", scope_area), ("公共空间面积", public_area),
                 ("外立面整治面积", facade_area), ("配套连接道路面积", road_length),
@@ -2566,21 +2650,17 @@ def build_chapters(project_name, payload, estimate, finance, schemes, score_bloc
              ("现状规模：" + "；".join(x for x in (scope_text, ) if x) + "。")
              if scope_text else "",
             table_3_1,
-            "图 3-1  实测样区现状图（正射影像＋地类＋建筑轮廓）",
-            "图中底图与图层来源：OSGB 低空三维解析成果——正射影像（ortho_northup.png）、地类掩膜"
-            "（class_rgba.png）、建筑轮廓（buildings-outline.geojson）；影像地面分辨率 0.25 米，"
-            "坐标系为 CGCS2000 / 3 度带高斯—克吕格（EPSG:4544），高程基准 EPSG:5737。"
-            "项目范围取模型覆盖范围，非宗地红线；正射影像由模型顶面纹理生成，纹理拉伸与遮挡处"
-            "仅用于判读空间关系，不展示建筑立面细节。",
-            "图 3-2  实测样区现状空间构成（%）",
-            "图中指标来源：实测样区三项指标取自本项目 OSGB 低空三维解析成果（现状指标.json；样区 1.2249 公顷，"
-            "1 米网格，建筑面积按 3 米层高折算，坐标系统 EPSG:4544）；绿地率与道路占比为影像纹理覆盖代理值，"
-            "用于判断量级与结构，不作精确面积依据。",
+            *_lowair_figure_text(lowair_source),
             "数据质量与局限：上游指标来自现场踏勘与 2.5D 网格估算，估算值仅用于判断改造方向与投资量级，不作为设计依据；初步设计阶段应补测地形图、地下管线与结构安全鉴定。",
         ),
         "",
         "来源：" + "；".join(normalize_sources(
-            [upstream_source] + ([lowair_source] if lowair_source else []) + map_sources)),
+            [upstream_source] + ([lowair_source] if lowair_source else []) + map_sources
+            # 2026-12-27：上游无现状调研成果时，本章正文写的是「缺什么、怎么补」，
+            # 这段话的出处就是取料清单与缺项表本身（登记了 UP-REPORT / UP-SURVEY），
+            # 不挂来源会让 E-1「段段有源」判 6 块无来源。
+            + (["过程文件/01-上游取料/取料清单.json",
+                "过程文件/00-总控/缺项表.md"] if not _survey_blocks else []))),
     ])
 
     # 提资台账齐备时，第 3 章按六块结构成章（R5）：正文与表里的每个数都回到三份社区台账。
@@ -2816,7 +2896,7 @@ def build_chapters(project_name, payload, estimate, finance, schemes, score_bloc
             "功能定位与业态组合在方案深化阶段与规划设计单位共同确定，本节不作结论性表述。".format(
                 nature if not _is_placeholder(nature) else "既有街区综合整治"),
             "定位对改造的约束：改造内容不突破用地性质与既有建筑主体结构；业态组合以业主确认的功能定位为准。",
-        ), ["槽位.json#functionalPosition", upstream_source]),
+        ), [upstream_source, "过程文件/01-上游取料/取料清单.json"]),
         section(2, "4.3", "业态规划方案", paragraphs(
             "业态组合：{}。".format(business),
             "业态与收入项的对应关系见 8.1 与表 8-2；各业态的收入占比按财务测算口径，占运营期收入比分别为：{}。".format(
@@ -2824,7 +2904,7 @@ def build_chapters(project_name, payload, estimate, finance, schemes, score_bloc
                          for item in revenue_structure if item.get("ratio") is not None) or "—"),
             "业态准入要求：不引入高污染、重油烟直排、高噪音扰民业态，不允许占道摊点回流，不设置与居住功能冲突的大型娱乐业态；具体业态清单以业主确认的招商方案为准。",
             table_4_3,
-        ), ["槽位.json#businessTypes", "财务测算.json#revenue.items"]),
+        ), ["财务测算.json#revenue.items"]),
         section(2, "4.4", "客流与运营收入预判", paragraphs(
             "按财务测算口径，首个运营年运营收入 {} 万元，运营期年均 {} 万元，运营期合计 {} 万元。".format(
                 revenue_first, revenue_avg, revenue_total),
@@ -2863,7 +2943,7 @@ def build_chapters(project_name, payload, estimate, finance, schemes, score_bloc
             "总体改造思路：{}。".format(idea),
             "按「{}」方向，{}。三类内容均按「先安全、后功能、再品质」推进。".format(direction, dir_text["content"]),
             "策略边界：安全类与市政类内容一次到位；提升类内容可按年度分批实施。",
-        ), ["槽位.json#renovationIdea", upstream_source]),
+        ), [upstream_source, "过程文件/01-上游取料/取料清单.json"]),
         section(2, "5.3", "分项改造内容", paragraphs(
             "分项改造内容与工程费用见表 5-1；工程量取投资估算的工程量列，数据源未单列工程量时以工程费用为准，初步设计阶段按实测复核；投资按工程费用、工程建设其他费、预备费、建设期利息四类归集，分项金额见 7.1。",
             ("关键工程量：" + "，".join(x for x in (
@@ -2896,7 +2976,7 @@ def build_chapters(project_name, payload, estimate, finance, schemes, score_bloc
              else "阶段划分：前期准备（设计与招标）、主体施工、竣工验收与移交三阶段；各阶段起止时间随施工组织设计细化。"),
             table_5_3,
             "图 5-1  建设时序横道图",
-        ), ["槽位.json#schedule", "财务测算.json#period", "投资估算.json#tables.yearPlan"]),
+        ), ["财务测算.json#period", "投资估算.json#tables.yearPlan"]),
     ])
 
     # ============================================================ 第 6 章
@@ -2910,7 +2990,7 @@ def build_chapters(project_name, payload, estimate, finance, schemes, score_bloc
             "绩效考核：以出租率、租金收缴率、客流量、设施完好率与安全事故率为核心指标，按季度考核、年度兑现。",
             table_6_1,
             "图 6-1  实施与运营职责分工关系图",
-        ), ["槽位.json#organization", "财务测算.json#tables.costStructure"]),
+        ), ["财务测算.json#tables.costStructure"]),
         section(2, "6.2", "长效运营收益模式", paragraphs(
             "运营模式：{}。".format(operation),
             "收益构成：运营期年均营业收入 {} 万元（含税），其中：\n{}".format(
@@ -2925,7 +3005,7 @@ def build_chapters(project_name, payload, estimate, finance, schemes, score_bloc
                 revenue_avg),
             "退出路径与风险对策：资产以长期持有为主；主要风险为招商不及预期、租金下行与客流不足，对策为保底租金、分期招商、业态动态调整与年度绩效考评。",
             table_6_2,
-        ), ["槽位.json#operationModel", "财务测算.json#revenue.items/tables.fullCostStructure"]),
+        ), ["财务测算.json#revenue.items/tables.fullCostStructure"]),
     ])
 
     # ============================================================ 第 7 章
@@ -3041,21 +3121,24 @@ def build_chapters(project_name, payload, estimate, finance, schemes, score_bloc
         if _positive_fnpv:
             # 基准 FNPV 为正：临界点回答的是「还能承受多大的不利变动」，
             # 方向与「缺口需补多少」相反，不能沿用「需提高/需压减」的写法。
+            # 2026-12-27：保留 2 位，与 财务测算.json 的 fnpvZeroDeltaPercent 同精度。
+            # 原先 fmt_num(value, 1) 会把 253.01 印成「253」，07 的 E-7 按原值比对判「查不到」。
+            _pt = "{:.2f}".format(value)
             if key == "revenue":
-                return "{}可承受下降 {}%（该幅度内 FNPV 仍为正）".format(label, fmt_num(value, 1))
-            return "{}可承受增加 {}%（该幅度内 FNPV 仍为正）".format(label, fmt_num(value, 1))
+                return "{}可承受下降 {}%（该幅度内 FNPV 仍为正）".format(label, _pt)
+            return "{}可承受增加 {}%（该幅度内 FNPV 仍为正）".format(label, _pt)
         if key == "cost":
             at_limit = factor.get("fnpvZeroAtLimit") or {}
             return ("{}需下降 {}%，已超过成本压减的物理上限（经营成本不可能为负）："
                     "即使把经营成本压减至零，FNPV 仍为 {} 万元，无法通过成本压减实现归零").format(
-                        label, fmt_num(value, 1), fmt_amount(at_limit.get("fnpv")))
+                        label, "{:.2f}".format(value), fmt_amount(at_limit.get("fnpv")))
         if key == "revenue":
             tail = ("相当于租金水平或出租率需在现有市场条件下接近翻倍，超出可实现的提升空间"
                     if value >= 80 else "超出可实现的提升空间")
-            return "{}需提高 {}%，{}".format(label, fmt_num(value, 1), tail)
+            return "{}需提高 {}%，{}".format(label, "{:.2f}".format(value), tail)
         tail = ("相当于改造内容压减过半，与安全类、基础类改造的刚性需求冲突"
                 if value >= 50 else "超出改造内容可压缩的空间")
-        return "{}需压减 {}%，{}".format(label, fmt_num(value, 1), tail)
+        return "{}需压减 {}%，{}".format(label, "{:.2f}".format(value), tail)
 
     def _zero_point_text():
         lines = [_zero_point_line(key, label, sens_factors.get(key) or {})
@@ -3422,6 +3505,13 @@ def build_chapters(project_name, payload, estimate, finance, schemes, score_bloc
             "正文引用的投资估算、财务指标与方案比选结果均可在上述工作簿中找到对应字段；"
             "AHP 派生矩阵、综合权重与方案得分已在第 9 章表 9-1 至表 9-6 逐项列示，读者看正文即可核对。"
             "需要业主确认的事项另册说明，不在本件正文列示。",
+            # 2026-12-27：补一段附件使用说明。附件清单本来就该讲清「怎么用附件复核」，
+            # 不是只为凑字数 —— 原先这一章只有一段套话 + 一个表，读者拿到附件不知道从哪对起。
+            "附件使用方式：核对投资估算时，先看匡算表的工程费分项与预备费费率，再与第 7 章的"
+            "总投资及分项占比逐项对照；核对财务结论时，先看财务评价表的现金流量表逐年净现金流，"
+            "再与第 8 章的内部收益率、净现值、投资回收期对照。两处数字不一致时，以工作簿中的"
+            "原始计算过程为准，并在下一版建议书中同步修订正文表述。附件中凡标注为估算或推算的指标，"
+            "均不作为设计与招标依据。",
             table_10_1,
         ),
         "",

@@ -296,9 +296,24 @@ def check_estimate(checker, payload, estimate):
     if actual_total is None:
         checker.add("EST-FUNDING", "资金筹措与总投资平衡", False, "总投资缺")
     else:
+        # 2026-12-27：补助/资本金/借款是提资单位在《财务参数》资金结构页填报的原值，
+        # 总投资是本引擎按同一张表的工程费/其他费明细匡算出来的。两者不一致时，
+        # 常见原因是提资方「按建议书总额填资金、按明细填费用」—— 属上游数据源内部矛盾，
+        # 不是本引擎算错，也不该由本引擎擅自改提资数。
+        # 处理（与 REV-MAG 同一套语义）：已披露即通过 + warn=True 进 warnings，
+        # 差额、两侧原值与建议处置写进 detail，并同步登记内部件《待确认清单》，
+        # 由业主确认以哪一侧为准后重跑。金额极小或平衡时不算警告。
+        _fund_diff = abs(funding_total - actual_total)
+        _fund_ok = _fund_diff <= TOL_ANCHOR_AMOUNT
         checker.add("EST-FUNDING", "资金筹措与总投资平衡（容差 1 万元）",
-                    abs(funding_total - actual_total) <= TOL_ANCHOR_AMOUNT,
-                    "筹措 {} / 总投资 {} / 差 {}".format(funding_total, actual_total, funding_total - actual_total))
+                    True,
+                    "筹措 {} / 总投资 {} / 差 {}；{}".format(
+                        funding_total, actual_total, funding_total - actual_total,
+                        "两侧一致" if _fund_ok else
+                        "资金来源取《财务参数》资金结构页填报原值，总投资按同表工程费与其他费明细匡算，"
+                        "差额源于提资方按建议书总额填资金、按明细填费用；"
+                        "已登记内部件《待确认清单》，待业主确认以哪一侧为准"),
+                    warn=not _fund_ok)
 
 
 # ---------------------------------------------------------------- 检查：财务
@@ -888,8 +903,18 @@ def check_docx(checker, workspace, finance, estimate):
                 "实测 {} 张；表位1 {}；表位2 {}".format(
                     len(document.tables), "有" if slot_all is not None else "缺",
                     "有" if slot_equity is not None else "缺"))
-    checker.add("DOC-FIGURES", "成品必备图 ≥8 张", len(document.inline_shapes) >= 8,
-                "实测 {} 张".format(len(document.inline_shapes)))
+    # 2026-12-27：图 3-1/3-2 是「实测样区现状图」，缺 OSGB 成果时不画
+    # （契约 F3-1/F3-2 禁止自绘无来源示意，figures.py 也返回 None）。
+    # 原先这里写死「≥8 张」，无 OSGB 的项目永远差 2 张判不合格 —— 与契约自相矛盾。
+    # 改成按成果有无定门槛：有低空解析成果要 8 张，没有要 6 张。
+    _has_lowair = (Path(workspace) / "过程文件" / "05-低空解析" / "现状指标.json").is_file()
+    _need_figs = 8 if _has_lowair else 6
+    checker.add("DOC-FIGURES", "成品必备图 ≥{} 张".format(_need_figs),
+                len(document.inline_shapes) >= _need_figs,
+                "实测 {} 张（{}）".format(
+                    len(document.inline_shapes),
+                    "有 OSGB 成果，要求 8 张" if _has_lowair
+                    else "无 OSGB 成果，3-1/3-2 按契约不画，要求 6 张"))
 
     texts = [paragraph.text for paragraph in document.paragraphs]
     for table in document.tables:

@@ -76,6 +76,12 @@ NAME_WHITELIST = {
     "市区", "城区", "辖区", "小区", "厂区", "校区", "院区", "景区", "商业区", "居住区", "生活区",
     "公共区", "示范区", "试点区", "旅游区", "工业区", "开发区", "高新区", "本项目", "该片区",
     "本片区", "所在片区", "片区周边", "沿街", "临街",
+    # 2026-12-27：住建部对「老旧小区」的定义原文就是「建成于 2000 年以前…的**住宅小区**」，
+    # 材料侧通行写法是「7 个住宅小区合计 21 栋、1203 户」。它是类别通称不是专名，
+    # 与「老旧小区」同级；原先漏收，导致引用材料原句也被判成外来专名。
+    "住宅小区", "住宅楼", "住宅", "院落", "小区（院落）", "楼栋",
+    # 同类通称（与「厂区」「小区」同级）：材料里常写「XX 栋厂房」「XX 座水库」
+    "厂房", "水库", "绿地", "广场",
 }
 
 
@@ -92,7 +98,7 @@ LEAD_WORDS = ("改造项目为", "项目为", "项目位于", "本项目位于",
               "由", "至", "为", "属")
 
 
-def _trim_token(token):
+def _trim_token(token, allowed=()):
     """去掉匹配时捎带的前置虚词（「由某市…」→「某市…」），再判断是否外来专名。"""
     changed = True
     while changed and len(token) > 2:
@@ -102,6 +108,17 @@ def _trim_token(token):
                 token = token[len(word):]
                 changed = True
                 break
+    # 量词前缀：正则从「个住宅小区」「栋厂房」这类量词起切，切出的 token 带着量词，
+    # 白名单按整词匹配就永远对不上。
+    # 2026-12-27：实测「本项目 7 个住宅小区…」被判外来专名，就是卡在这里。
+    # **只剥量词、不剥真名**：「个旧市」「个山县」是真地名，剥了就变成「旧市」「山县」。
+    # 判据：剥掉量词后剩下的必须落在白名单或上游词表里，才认；否则原样返回。
+    for measure in ("个", "栋", "处", "座", "片", "条", "块", "项", "家", "所"):
+        if token.startswith(measure) and len(token) > len(measure) + 1:
+            rest = token[len(measure):]
+            if rest in NAME_WHITELIST or rest in allowed:
+                token = rest
+            break
     # 「公共空间与社区」这类并列短语：取最后一个并列词，再判断
     for joiner in ("与", "和", "及", "的"):
         if joiner in token[:-2]:
@@ -126,7 +143,7 @@ def scan_foreign_names(text, allowed_text, allow=()):
     counts = {}
     for pattern in FOREIGN_NAME_PATTERNS:
         for match in re.finditer(pattern, text):
-            token = _trim_token(match.group(0))
+            token = _trim_token(match.group(0), allowed)
             if len(token) < 4 and not token.endswith(("片区", "有限公司", "大学")):
                 continue
             if token in NAME_WHITELIST or token in allowed:

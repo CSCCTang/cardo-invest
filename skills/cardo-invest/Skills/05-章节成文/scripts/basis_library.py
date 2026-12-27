@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import ssl
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -205,6 +206,18 @@ def load_library(project_dir):
         return None, workspace, params
     data = _read_json(path)
     entries = data.get("条目") or data.get("entries") or []
+    # 2026-12-27：1.4 编制依据里「共 N 项」的 N 是依据库条目数（派生计数），
+    # 07 的 E-7 要求这个派生值能追回一个工作区内的来源文件。
+    # 依据库本身在技能包内、不在工作区，解析不到就被剔除，判「上游不唯一」。
+    # 这里把依据库同步一份到工作区（内容不改，只换位置），供来源行引用。
+    if workspace:
+        try:
+            mirror = Path(workspace) / "过程文件" / "05-章节成文" / "依据库.json"
+            mirror.parent.mkdir(parents=True, exist_ok=True)
+            if not mirror.is_file() or mirror.stat().st_size != Path(path).stat().st_size:
+                shutil.copy2(path, mirror)
+        except OSError:
+            pass
     return {"path": path, "entries": entries, "meta": data}, workspace, params
 
 

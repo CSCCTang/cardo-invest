@@ -7,7 +7,7 @@
   · 段级：数值未绑字段，但所在段落有来源行（指向上游报告或文本）。
 两者都能回到原始文件；表里对每个抽样值写明「节 → 依据对照表指向 → 原始文件」。
 
-输出：成果文件/内部件/数字溯源表/数字溯源抽样.md
+输出：过程文件/08-验证与边界/数字溯源抽样.md（机读留痕，不进成果文件 —— 成果文件只放 Office）
 退出码：0 生成成功；2 找不到依据对照表。
 """
 from __future__ import annotations
@@ -114,7 +114,7 @@ def main(argv=None) -> int:
     counts = trace_levels(rows)
     samples = pick_samples(rows, args.sample)
     out = Path(args.out) if args.out else (
-        workspace / "成果文件" / "内部件" / "数字溯源表" / "数字溯源抽样.md")
+        workspace / "过程文件" / "08-验证与边界" / "数字溯源抽样.md")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(render(counts, samples), encoding="utf-8")
     print("[数字溯源] 值级 {}｜标准值 {}｜结构值 {}｜段级 {}｜无源 {}｜抽样 {}".format(

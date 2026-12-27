@@ -709,6 +709,29 @@ def export_pending(workspace):
         rows.append([len(rows) + 1, "{} {}单位口径".format(key, name), content,
                      "表 8-2、8.1.3", "业主单位 / 提资方", "待确认"])
 
+    # 2026-12-27：资金筹措与匡算总投资的差额（08 EST-FUNDING 的披露依据）。
+    # 资金来源是提资方在《财务参数》资金结构页填的原值，总投资是本引擎按同表明细匡算的，
+    # 两侧不一致属上游数据源内部矛盾 —— 不擅自改提资数，登记到这里等业主确认。
+    estimate = read_json(workspace / "过程文件/02-匡算/投资估算.json") or {}
+    _fund = estimate.get("funding") or {}
+    try:
+        _fund_total = sum(float(_fund.get(k) or 0) for k in ("equity", "loan", "subsidy"))
+        _inv_total = float(estimate.get("totalInvestment") or 0)
+    except (TypeError, ValueError):
+        _fund_total = _inv_total = None
+    if _fund_total is not None and _inv_total is not None and abs(_fund_total - _inv_total) > 1:
+        rows.append([len(rows) + 1,
+                     "资金筹措与匡算总投资的差额",
+                     "《财务参数》资金结构页填报的资金来源合计 {:.2f} 万元，"
+                     "本引擎按同表工程费与其他费明细匡算的总投资 {:.2f} 万元，"
+                     "差 {:.2f} 万元。请确认以哪一侧为准：①按建议书总额填报资金、"
+                     "按明细填报费用属常见情形，此时应补全其他费明细；"
+                     "②若资金侧填报有误，请提供修正后的补助或资本金金额。"
+                     "确认前正文按匡算总投资口径表述。".format(
+                         _fund_total, _inv_total, _fund_total - _inv_total),
+                     "7.2 资金筹措、8.3 财务可持续性",
+                     "业主单位 / 提资方", "待确认"])
+
     for item in (
         ("实施主体授权文件", "项目业主单位对实施主体的书面确认与授权", "1.1、6.1", "业主单位"),
         ("政策性补助文件", "补助规模、比例与到位时间的批复文件", "7.2、8.3", "业主单位 / 财政主管部门"),

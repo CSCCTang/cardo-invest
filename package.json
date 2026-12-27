@@ -1,6 +1,6 @@
 {
   "name": "cardo-invest",
-  "version": "0.1.6",
+  "version": "0.2.0",
   "description": "Cardo Invest 投资决策流水线：财务参数、匡算与财务评价、三方案比选、建议书成文。",
   "type": "module",
   "main": "index.js",
@@ -15,7 +15,9 @@
     "LICENSE",
     "NOTICE",
     "docs",
-    "THIRD_PARTY_LICENSES.md"
+    "THIRD_PARTY_LICENSES.md",
+    "client.js",
+    "panel"
   ],
   "engines": {
     "node": ">=24.9.0",
@@ -28,6 +30,14 @@
       "platforms": [
         "win32"
       ]
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-chat",
+        "@deepseek-ai/dsh-client-locale"
+      ]
     }
   },
   "keywords": [
@@ -36,5 +46,10 @@
     "dsh-plugin",
     "skill"
   ],
-  "license": "AGPL-3.0-or-later"
+  "license": "AGPL-3.0-or-later",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  }
 }

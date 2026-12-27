@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cardo 投资决策</title>
+<link rel="stylesheet" href="/panel.css">
+</head>
+<body>
+<main id="app">
+  <header>
+    <h1>Cardo 投资决策建议书</h1>
+    <p class="sub">填两个空、点一个按钮，跑完整条流水线</p>
+  </header>
+
+  <section class="card">
+    <label>
+      <span>工作区目录</span>
+      <input id="ws" type="text" placeholder="D:\...\work\某个项目" autocomplete="off">
+      <small>放输入文件、过程文件、成果文件的那个目录</small>
+    </label>
+
+    <label>
+      <span>项目名称</span>
+      <input id="proj" type="text" placeholder="例：均隆街点将台片区老旧街区更新提升项目" autocomplete="off">
+      <small>会印在建议书封面上</small>
+    </label>
+
+    <div class="row">
+      <label class="half">
+        <span>从第几步开始</span>
+        <input id="from" type="text" placeholder="留空 = 从 01 开始" autocomplete="off">
+      </label>
+      <label class="half">
+        <span>跑到第几步为止</span>
+        <input id="to" type="text" placeholder="留空 = 跑到底" autocomplete="off">
+      </label>
+    </div>
+
+    <div id="extra">
+    <label class="check"><input id="research" type="checkbox"><span>先做上网调研（勾选后先跑调研再成文）</span></label>
+    <label class="check"><input id="intake" type="checkbox"><span>只做上游取料（勾选后只跑第 01 步）</span></label>
+    </div>
+
+    <label class="check">
+      <input id="chk" type="checkbox">
+      <span>只做结构与输入校验，不跑流水线</span>
+    </label>
+
+    <button id="run" type="button">开始运行</button>
+    <p id="msg" class="msg" role="status"></p>
+  </section>
+
+  <section class="card">
+    <div class="bar"><h2>进度</h2><span id="stamp"></span></div>
+    <ol id="steps" class="steps"></ol>
+  </section>
+
+  <section class="card">
+    <div class="bar"><h2>运行输出</h2><button id="clear" class="ghost" type="button">清空</button></div>
+    <pre id="log" class="log"></pre>
+  </section>
+</main>
+<script src="/panel.js"></script>
+</body>
+</html>

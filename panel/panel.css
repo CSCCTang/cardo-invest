@@ -1,0 +1,127 @@
+/* Cardo 面板样式。
+   只用 --dsw-alias-* 主题令牌（DSH practices.md 第 35 行）；
+   令牌被改名最多让外观降级，不会让页面崩。
+   末尾的 fallback 只在宿主没给令牌时生效（如从资源管理器直接打开本页）。 */
+:root {
+  --_bg: var(--dsw-alias-bg-primary, #ffffff);
+  --_fg: var(--dsw-alias-text-primary, #1a1a1a);
+  --_fg2: var(--dsw-alias-text-secondary, #5c5c5c);
+  --_fg3: var(--dsw-alias-text-tertiary, #8a8a8a);
+  --_card: var(--dsw-alias-bg-secondary, #f7f7f8);
+  --_line: var(--dsw-alias-border-secondary, rgba(127, 127, 127, .28));
+  --_accent: var(--dsw-alias-accent-primary, #0f766e);
+  --_accent-fg: var(--dsw-alias-text-on-accent, #ffffff);
+  --_ok: var(--dsw-alias-status-success, #16a34a);
+  --_bad: var(--dsw-alias-status-danger, #dc2626);
+  --_warn: var(--dsw-alias-status-warning, #d97706);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --_bg: var(--dsw-alias-bg-primary, #17181a);
+    --_fg: var(--dsw-alias-text-primary, #ececec);
+    --_fg2: var(--dsw-alias-text-secondary, #b0b0b0);
+    --_fg3: var(--dsw-alias-text-tertiary, #7e7e7e);
+    --_card: var(--dsw-alias-bg-secondary, #1f2022);
+    --_line: var(--dsw-alias-border-secondary, rgba(200, 200, 200, .22));
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--_bg);
+  color: var(--_fg);
+  font: 14px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+#app { max-width: 860px; margin: 0 auto; padding: 32px 20px 64px; }
+
+header h1 { margin: 0 0 4px; font-size: 22px; font-weight: 650; }
+.sub { margin: 0 0 24px; color: var(--_fg2); }
+
+.card {
+  background: var(--_card);
+  border: 1px solid var(--_line);
+  border-radius: 12px;
+  padding: 18px 20px;
+  margin-bottom: 16px;
+}
+
+label { display: block; margin-bottom: 16px; }
+label > span { display: block; margin-bottom: 6px; font-weight: 600; }
+label > small { display: block; margin-top: 4px; color: var(--_fg3); font-size: 12px; }
+
+input[type="text"] {
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--_line);
+  border-radius: 8px;
+  background: var(--_bg);
+  color: var(--_fg);
+  font: inherit;
+}
+input[type="text"]:focus { outline: 2px solid var(--_accent); outline-offset: -1px; }
+
+.row { display: flex; gap: 12px; }
+.half { flex: 1; }
+
+.check { display: flex; align-items: center; gap: 8px; }
+.check > span { margin: 0; font-weight: 400; }
+
+button {
+  padding: 10px 20px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--_accent);
+  color: var(--_accent-fg);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+button:disabled { opacity: .55; cursor: progress; }
+button.ghost {
+  background: transparent;
+  color: var(--_fg2);
+  border: 1px solid var(--_line);
+  padding: 4px 12px;
+  font-weight: 400;
+}
+
+.msg { margin: 12px 0 0; color: var(--_fg2); min-height: 1.6em; }
+.msg.bad { color: var(--_bad); }
+
+.bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.bar h2 { margin: 0; font-size: 15px; font-weight: 650; }
+#stamp { color: var(--_fg3); font-size: 12px; }
+
+.steps { margin: 0; padding: 0; list-style: none; }
+.steps li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px dashed var(--_line);
+}
+.steps li:last-child { border-bottom: 0; }
+.steps .no { color: var(--_fg3); font-variant-numeric: tabular-nums; }
+.steps .mark { margin-left: auto; font-weight: 650; }
+.steps .mark.ok { color: var(--_ok); }
+.steps .mark.bad { color: var(--_bad); }
+.steps .mark.warn { color: var(--_warn); }
+.steps .mark.run { color: var(--_accent); }
+
+.log {
+  margin: 0;
+  max-height: 380px;
+  overflow: auto;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--_bg);
+  border: 1px solid var(--_line);
+  font: 12px/1.55 Consolas, "Cascadia Mono", monospace;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.log .e { color: var(--_bad); }

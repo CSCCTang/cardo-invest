@@ -45,14 +45,91 @@ export function apply(ctx) {
       await panel.stop()
     }
   }, 'cardo-invest: panel')
-  // ---- slash 命令：/pkgname 打开面板（照 tcsensen）----
+  // ---- slash 命令（2026-12-27 纠正分工）----
+  //   /cardo-invest       → 跑流水线，不带前端、不弹卡片
+  //   /cardo-invest-panel → 打开前端面板，弹卡片带令牌链接
+  // 股东原话：「/cardo-invest 不应该是不带前端的么?怎么是带卡片的呀」
   ctx.effect(() => ctx.commands.register({
     name: 'cardo-invest',
-    description: '打开 投资决策 前端面板（只监听 127.0.0.1，链接 15 分钟内有效）',
+    description: '投资决策流水线：按工作区跑 开工.py，产出投资决策建议书。不带前端。',
+    input: { hint: '工作区目录（可留空）', attachments: false },
+    handler: async (invocation) => {
+      const ws = String(invocation?.rawInput ?? '').trim()
+      if (!ws) {
+        return {
+          kind: 'error',
+          text: [
+            '请带上工作区目录。例如：',
+            '',
+            '```',
+            '/cardo-invest D:\\TCEnterprise\\CSCCCardo\\work\\某项目',
+            '```',
+            '',
+            '不带路径就跑，会把不该动的地方当成工作区（会新建 6 个目录、2 个文件）。',
+            '想用图形界面，请用 `/cardo-invest-panel`。',
+          ].join('\n'),
+        }
+      }
+      // 直接 spawn 开工.py —— 不弹卡片、不走前端
+      const { existsSync, statSync } = await import('node:fs')
+      const { spawn } = await import('node:child_process')
+      const { join, resolve } = await import('node:path')
+      const abs = resolve(ws)
+      if (!existsSync(abs)) {
+        return { kind: 'error', text: `工作区不存在：${abs}` }
+      }
+      if (!statSync(abs).isDirectory()) {
+        return { kind: 'error', text: `工作区必须是目录：${abs}` }
+      }
+      const script = join(skillDir, '开工.py')
+      if (!existsSync(script)) {
+        return { kind: 'error', text: `找不到 ${script}` }
+      }
+      const out = await new Promise((done) => {
+        const child = spawn('python', [script, '--workspace', abs, '--no-install'], {
+          cwd: abs,
+          env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1' },
+          windowsHide: true,
+        })
+        let buf = ''
+        child.stdout.setEncoding('utf8')
+        child.stderr.setEncoding('utf8')
+        child.stdout.on('data', (c) => { buf += c })
+        child.stderr.on('data', (c) => { buf += c })
+        child.on('error', (e) => done({ code: -1, buf: String(e?.message ?? e) }))
+        child.on('close', (code) => done({ code, buf }))
+      })
+      // 只回最后 30 行，别把整屏日志倒进对话
+      const tail = out.buf.trim().split(/\r?\n/).slice(-30).join('\n')
+      const ok = out.code === 0
+      return {
+        kind: ok ? 'success' : 'error',
+        text: [
+          ok
+            ? '投资决策流水线跑完（不走前端）。'
+            : `投资决策流水线退出码 ${out.code}（3 = 缺料，补料后重跑即可）。`,
+          '',
+          '```',
+          tail,
+          '```',
+          '',
+          `成果在 \`${abs}\\成果文件\`。想用图形界面：\`/cardo-invest-panel\``,
+        ].join('\n'),
+      }
+    },
+  }), 'cardo-invest: command')
+
+  ctx.effect(() => ctx.commands.register({
+    name: 'cardo-invest-panel',
+    description: '打开投资决策前端面板（只监听 127.0.0.1，链接 15 分钟内有效）',
     handler: async () => {
       const panel = globalThis[PANEL]
       if (panel === undefined) {
-        return { kind: 'error', text: '投资决策 面板未启动（可能是端口占用）。插件本身可用，请用 skill 直接跑流水线。' }
+        return {
+          kind: 'error',
+          text: '投资决策 面板未启动（多半是端口被占）。请重启 DSH；'
+            + '急用可直接用 `/cardo-invest` 走命令行流水线。',
+        }
       }
       const link = panel.issue()
       return {
@@ -60,12 +137,12 @@ export function apply(ctx) {
         text: [
           '投资决策 面板已生成（15 分钟内有效）：',
           '',
-          `[打开 投资决策 面板](${link})`,
+          '[打开 投资决策 面板](' + link + ')',
           '',
           '令牌只用于本次面板会话，不会被记录或转发。',
         ].join('\n'),
       }
     },
-  }), 'cardo-invest: command')
+  }), 'cardo-invest-panel: command')
 
 }

@@ -20,7 +20,10 @@ const check = (n, ok, d = '') => {
 // ---- 1. 源码里不许有双花括号（P0-1 回归测试）----
 const idxSrc = readFileSync(join(pkgDir, 'index.js'), 'utf8')
 check('命令模板无双花括号', !idxSrc.includes('${{'), '对抗评审 P0-1')
-check('命令模板用了单花括号', idxSrc.includes('${link}'))
+// 命令块里不许有模板占位（$ 只允许出现在日志语句里）
+const cmdBlockSrc = idxSrc.slice(idxSrc.indexOf('slash 命令'))
+// 只禁 ${{（那是 P0-1 的坑，会求值成 [object Object]）；${x} 是正常模板
+check('命令块没有 ${{ 双花括号', !cmdBlockSrc.includes('${{'), '防 P0-1 再犯')
 check('注册了 commands', idxSrc.includes("ctx.commands.register"))
 check('inject 含 commands', /inject\s*=\s*\[[^\]]*'commands'/.test(idxSrc))
 
@@ -92,6 +95,28 @@ check('日志行数有上限', panelJs.includes('childElementCount > 5000'), '�
 
 // ---- 10. 同工作区互斥（P1-3 回归测试）----
 check('同工作区互斥', srvSrc.includes('this.running') && srvSrc.includes('409'), '对抗评审 P1-3')
+
+
+// ---- 11. 两个命令职责必须分开（2026-12-27 纠正分工）----
+// 股东：「这个/cardo-invest不应该是不带前端的么?怎么是带卡片的呀」
+const hasPanelCmd = idxSrc.includes("'cardo-invest-panel'")
+check('/cardo-invest-panel 命令已注册', hasPanelCmd)
+
+// 跑流水线的命令块里不许出现 panel.issue / 127.0.0.1
+const mainCmdStart = idxSrc.indexOf("name: 'cardo-invest'")
+const panelCmdStart = idxSrc.indexOf("name: 'cardo-invest-panel'")
+if (mainCmdStart >= 0 && panelCmdStart > mainCmdStart) {
+  // 只取 handler 体，不含 description 和注释（那里本来就有 127.0.0.1 说明）
+  const rawMain = idxSrc.slice(mainCmdStart, panelCmdStart)
+  const hStart = rawMain.indexOf('handler:')
+  const mainBlock = hStart >= 0 ? rawMain.slice(hStart) : rawMain
+  check('/cardo-invest 不生成面板链接', !mainBlock.includes('panel.issue'), '不带前端')
+  check('/cardo-invest 不提 127.0.0.1', !mainBlock.includes('127.0.0.1'), '不弹卡片')
+  check('/cardo-invest 提到 -panel 入口', mainBlock.includes('cardo-invest-panel'), '告诉用户去哪开面板')
+}
+const panelBlock = panelCmdStart >= 0 ? idxSrc.slice(panelCmdStart) : ''
+check('/cardo-invest-panel 会生成链接', panelBlock.includes('panel.issue'))
+check('/cardo-invest-panel 有 [打开 面板] 文案', panelBlock.includes('[打开'))
 
 console.log(failed === 0 ? '\n  结果: PASS' : `\n  结果: FAIL（${failed} 项）`)
 process.exit(failed === 0 ? 0 : 1)

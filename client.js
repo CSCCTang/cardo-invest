@@ -17,6 +17,7 @@ window.__ModuleLoader__.load({
       open: '打开投资决策面板',
       creating: '正在生成安全链接…',
       failed: '生成失败，请重新输入 /cardo-invest',
+      notReady: '面板服务没起来（多半是端口被占）。请重启 DSH；急用可直接让我用 skill 跑流水线。',
       hint: '仅本机 127.0.0.1 · 15 分钟内有效',
       title: 'Cardo 投资决策',
     }
@@ -24,6 +25,7 @@ window.__ModuleLoader__.load({
       open: 'Open invest panel',
       creating: 'Creating a secure link…',
       failed: 'Could not create the link. Run /cardo-invest again.',
+      notReady: 'Panel service is down (likely a port conflict). Restart DSH, or ask the agent to run the pipeline directly.',
       hint: 'Loopback only · valid for 15 minutes',
       title: 'Cardo Invest',
     }
@@ -33,7 +35,15 @@ window.__ModuleLoader__.load({
       const match = /(https?:\/\/127\.0\.0\.1:\d+\/panel#[A-Za-z0-9_-]+)/.exec(text)
       const running = node?.outcome === null
       const failed = node?.outcome?.kind === 'error'
-      const message = running ? t('creating') : failed ? t('failed') : t('hint')
+      // 2026-12-27 P2-1：面板没起来时，再输一次命令也起不来 —— 不能让人无效循环
+      const notReady = text.includes('面板未启动')
+      const message = running
+        ? t('creating')
+        : notReady
+          ? t('notReady')
+          : failed
+            ? t('failed')
+            : t('hint')
       return h('div', {
         style: {
           display: 'flex',

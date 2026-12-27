@@ -10,6 +10,9 @@
   const elWs = $('ws'), elProj = $('proj'), elFrom = $('from'), elTo = $('to')
   const elChk = $('chk'), elRun = $('run'), elMsg = $('msg')
   const elLog = $('log'), elSteps = $('steps'), elStamp = $('stamp'), elClear = $('clear')
+  // 2026-12-27 P2-2 / P2-3
+  const elLastRun = $('lastrun'), elLrTitle = $('lr-title'), elLrBody = $('lr-body')
+  const elLrResume = $('lr-resume'), elGuide = $('ws-guide')
 
   // ---- 取令牌
   const raw = location.hash.slice(1)
@@ -35,7 +38,10 @@
     .then((d) => {
       if (!d.ok) { say(d.error || '面板服务不可用', true); elRun.disabled = true; return }
       say(`就绪 · ${d.label}`)
-      if (!elWs.value && d.cwd) elWs.value = d.cwd
+        showLastRun(d.lastRun)
+        syncEmptyCards()
+        showGuide()
+      // 2026-12-27 V-1：不再自动填 cwd（那是插件源码目录）
     })
     .catch(() => { say('连不上本机面板服务，请回 DSH 重新打开', true); elRun.disabled = true })
 
@@ -43,6 +49,72 @@
     elMsg.textContent = text
     elMsg.className = bad ? 'msg bad' : 'msg'
   }
+
+  // 2026-12-27 P2-2：把「上次跑到哪」显示出来，并给续跑按钮
+  function showLastRun(lr) {
+    if (!elLastRun) return
+    if (!lr || !lr.totalSteps) { elLastRun.hidden = true; return }
+    elLastRun.hidden = false
+    const when = lr.finishedAt || lr.startedAt || ''
+    const where = lr.failedStep
+      ? `失败在 ${lr.failedStep}`
+      : `走完 ${lr.totalSteps} 步`
+    elLrTitle.textContent = `上次运行 · ${where}`
+    elLrBody.textContent = [
+      when ? `时间：${when}` : '',
+      lr.projectName ? `项目：${lr.projectName}` : '',
+      lr.failedStep ? '这不是故障，是缺料或需人工确认，补齐后从这步续跑即可。' : '上次是跑完的。',
+    ].filter(Boolean).join(' · ')
+    if (lr.resumeFrom && elLrResume) {
+      elLrResume.hidden = false
+      elLrResume.textContent = `从 ${lr.resumeFrom} 续跑`
+      elLrResume.onclick = () => {
+        elFrom.value = lr.resumeFrom
+        say(`已把「从第几步开始」填成 ${lr.resumeFrom}，确认工作区无误后点「开始运行」`)
+        elRun.focus()
+      }
+    } else if (elLrResume) {
+      elLrResume.hidden = true
+    }
+  }
+
+
+
+  // 2026-12-27 V-3：进度区、输出区没内容时收起
+  function syncEmptyCards() {
+    for (const card of document.querySelectorAll('section.card')) {
+      if (card.id === 'lastrun') continue
+      const hasSteps = card.querySelector('.steps')?.childElementCount > 0
+      const hasLog = (card.querySelector('.log')?.textContent ?? '').trim().length > 0
+      const empty = !hasSteps && !hasLog
+      card.classList.toggle('empty', empty)
+    }
+  }
+
+  // 2026-12-27 P2-3：首次引导 —— 别让人直接点「开始运行」把任意目录改造成工作区
+  function showGuide() {
+    if (!elGuide) return
+    const ws = elWs.value.trim()
+    if (!ws) {
+      // 没填：用中性提示，不要用警告色吓人
+      elGuide.textContent = '请填一个专门给这个项目用的目录。里面放「输入文件\\」，'
+        + '流水线会在其中建过程文件与成果文件。'
+      elGuide.className = 'guide'
+      return
+    }
+    // 已经像工作区的，不唠叨
+    const looksLikeWs = /\\输入文件$|\\过程文件$/.test(ws)
+    if (looksLikeWs) {
+      elGuide.textContent = ''
+      elGuide.className = 'guide'
+      return
+    }
+    // 2026-12-27 V-2：只有「填了但不像工作区」才用警告色
+    elGuide.textContent = '这个目录看起来还不是工作区。运行会在里面新建 6 个目录、2 个文件；'
+      + '如果只是随手填的，请换一个专门目录。'
+    elGuide.className = 'guide warn'
+  }
+
 
   // ---- 进度行
   // 2026-12-27 对抗评审修复：开工.py 真实输出是 [0/4] [1/4] … [4/4]，
@@ -73,6 +145,7 @@
     // 2026-12-27 对抗评审修复：日志行无上限会把浏览器拖死，超过 5000 行丢最早的
     while (elLog.childElementCount > 5000) elLog.removeChild(elLog.firstChild)
     elLog.scrollTop = elLog.scrollHeight
+    syncEmptyCards()
 
     const m = STEP_RE.exec(line.trim())
     if (m) markStep(m[1], m[2].trim(), 'run')
@@ -88,12 +161,22 @@
     }
   }
 
+  elWs.addEventListener('blur', showGuide)
   elClear.addEventListener('click', () => { elLog.textContent = '' })
 
   // ---- 运行
   elRun.addEventListener('click', () => {
     const ws = elWs.value.trim()
     if (!ws) { say('请先填写工作区目录', true); elWs.focus(); return }
+
+    // 2026-12-27 P2-4：URL 超过 Node 的 maxHeaderSize 会直接 ECONNRESET，
+    // 用户只看到「连接中断」。这里先拦，给一句人话。
+    for (const [label, v] of [['工作区目录', elWs.value.trim()], ['项目名称', elProj.value.trim()]]) {
+      if (v.length > 200) {
+        say(`${label}太长（${v.length} 字符，上限 200）。请缩短后再试。`, true)
+        return
+      }
+    }
 
     try {
       localStorage.setItem('cardo.ws', ws)

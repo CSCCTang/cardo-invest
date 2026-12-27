@@ -125,3 +125,54 @@ button.ghost {
   word-break: break-all;
 }
 .log .e { color: var(--_bad); }
+
+
+/* 2026-12-27 P2-2：上次运行提示条 */
+.lastrun { border-left: 3px solid var(--_accent); }
+.lastrun h2 { font-size: 14px; }
+.lastrun p { margin: 6px 0 0; color: var(--_fg2); font-size: 13px; }
+
+/* 2026-12-27 P2-3：工作区引导 */
+/* 2026-12-27 V-2：默认中性色，只有「填了但不像工作区」才用警告色 */
+.guide { color: var(--_fg3); }
+.guide.warn { color: var(--_warn); }
+
+
+/* 2026-12-27 V-3：进度区和输出区空着时收起，别占一大块 */
+.card.empty { padding-top: 12px; padding-bottom: 12px; }
+.card.empty .log { display: none; }
+.card.empty .steps { display: none; }
+
+/* 2026-12-27 V-4：原生 checkbox 在深色下是黑方块，自己画 */
+input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  flex: none;
+  border: 1px solid var(--_line);
+  border-radius: 4px;
+  background: var(--_bg);
+  cursor: pointer;
+  position: relative;
+  margin: 0;
+}
+input[type="checkbox"]:checked {
+  background: var(--_accent);
+  border-color: var(--_accent);
+}
+input[type="checkbox"]:checked::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 1px;
+  width: 4px;
+  height: 8px;
+  border: solid var(--_accent-fg);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--_accent);
+  outline-offset: 2px;
+}

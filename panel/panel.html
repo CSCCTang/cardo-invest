@@ -12,12 +12,22 @@
     <h1>Cardo 投资决策建议书</h1>
     <p class="sub">填两个空、点一个按钮，跑完整条流水线</p>
   </header>
+    <!-- 2026-12-27 P2-2：上次跑到哪了。开工.py 本来写运行日志，面板以前不读 -->
+    <section id="lastrun" class="card lastrun" hidden>
+      <div class="bar">
+        <h2 id="lr-title">上次运行</h2>
+        <button id="lr-resume" class="ghost" type="button" hidden>续跑</button>
+      </div>
+      <p id="lr-body"></p>
+    </section>
 
   <section class="card">
     <label>
       <span>工作区目录</span>
       <input id="ws" type="text" placeholder="D:\...\work\某个项目" autocomplete="off">
       <small>放输入文件、过程文件、成果文件的那个目录</small>
+        <!-- 2026-12-27 P2-3：首次打开给引导，别让人直接点「开始运行」把 cwd 改造成工作区 -->
+        <small id="ws-guide" class="guide"></small>
     </label>
 
     <label>
